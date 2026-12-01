@@ -86,4 +86,4 @@ tail -f /var/log/bazzite-autoupdater.log         # suivre le journal
 
 ## Licence
 
-MIT — voir [LICENSE](LICENSE).
+GPL-3.0 — voir [LICENSE](LICENSE).
