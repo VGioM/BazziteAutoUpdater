@@ -333,16 +333,29 @@ class App(Adw.Application):
         threading.Thread(target=work, daemon=True).start()
 
     def apply(self, _btn):
+        # Seuls les réglages modifiés sont envoyés : chaque envoi peut demander le mot de passe
         errors = []
+        changed = 0
         for r in self.rows:
+            t = read_timer(r.job)
+            current = f"{t[0]:02d}:{t[1]:02d}" if t else "off"
+            if r.value() == current:
+                continue
+            changed += 1
             ok, msg = helper("set", r.job, r.value())
             if not ok:
                 errors.append(msg or r.job)
             r.refresh()
-        ok, msg = helper("firmware-auto", "yes" if self.fw_auto.get_active() else "no")
-        if not ok:
-            errors.append(msg or "firmware")
-        self.toast("Réglages enregistrés" if not errors else "Échec : " + "; ".join(errors))
+        fw = "yes" if self.fw_auto.get_active() else "no"
+        if fw != (read_conf("FIRMWARE_UPDATE", "no") or "no"):
+            changed += 1
+            ok, msg = helper("firmware-auto", fw)
+            if not ok:
+                errors.append(msg or "firmware")
+        if errors:
+            self.toast("Échec : " + "; ".join(errors))
+        else:
+            self.toast("Réglages enregistrés" if changed else "Aucun changement")
 
 
 if not os.path.exists(HELPER):
