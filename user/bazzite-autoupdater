@@ -8,6 +8,8 @@ import sys
 import threading
 import time
 
+VERSION = "1.0.2"
+REPO = "VGioM/BazziteAutoUpdater"
 HELPER = "/usr/local/bin/bazzite-autoupdater-helper"
 CONF = "/etc/bazzite-autoupdater/bazzite-autoupdater.conf"
 LOG = "/var/log/bazzite-autoupdater.log"
@@ -68,6 +70,21 @@ def save_settings(data):
     os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
     with open(SETTINGS, "w") as f:
         json.dump(data, f)
+
+
+def version_tuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def latest_release():
+    """Dernière release GitHub : (version, notes, adresse de l'archive)."""
+    import urllib.request
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                 headers={"Accept": "application/vnd.github+json",
+                                          "User-Agent": "BazziteAutoUpdater"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.load(r)
+    return data["tag_name"].lstrip("v"), (data.get("body") or "").strip(), data["tarball_url"]
 
 
 def apply_theme(index):
@@ -256,6 +273,35 @@ class App(Adw.Application):
         fw.add(self.fw_install)
         self.show_firmware()
 
+        # --- Mises à jour de BazziteAutoUpdater
+        upd = Adw.PreferencesGroup(title="Mises à jour de BazziteAutoUpdater",
+                                   description="Les nouvelles versions viennent des releases GitHub du projet.")
+        page.add(upd)
+        self.upd_row = Adw.ActionRow(title=f"Version {VERSION}", subtitle="Pas encore vérifié")
+        self.upd_row.set_subtitle_lines(0)
+        self.upd_btn = Gtk.Button(label="Rechercher", valign=Gtk.Align.CENTER)
+        self.upd_btn.connect("clicked", lambda *_: self.check_update())
+        self.upd_row.add_suffix(self.upd_btn)
+        upd.add(self.upd_row)
+        self.upd_install = Adw.ActionRow(
+            title="Installer la mise à jour",
+            subtitle="Ouvre un terminal : le mot de passe est demandé pour la partie système. "
+                     "Tes réglages sont gardés.")
+        self.upd_install.set_subtitle_lines(0)
+        ibtn = Gtk.Button(label="Installer…", valign=Gtk.Align.CENTER)
+        ibtn.add_css_class("suggested-action")
+        ibtn.connect("clicked", self.install_update)
+        self.upd_install.add_suffix(ibtn)
+        self.upd_install.set_visible(False)
+        upd.add(self.upd_install)
+        auto = Adw.SwitchRow(title="Vérifier à l'ouverture")
+        auto.set_active(self.settings.get("check_updates", True))
+        auto.connect("notify::active", self.on_auto_check)
+        upd.add(auto)
+        self.release = None
+        if self.settings.get("check_updates", True):
+            self.check_update(quiet=True)
+
         # --- Apparence
         look = Adw.PreferencesGroup(title="Apparence")
         page.add(look)
@@ -283,6 +329,54 @@ class App(Adw.Application):
         self.toasts.set_child(tv)
         win.set_content(self.toasts)
         win.present()
+
+    def on_auto_check(self, row, _pspec):
+        self.settings["check_updates"] = row.get_active()
+        save_settings(self.settings)
+
+    def check_update(self, quiet=False):
+        self.upd_btn.set_sensitive(False)
+        self.upd_row.set_subtitle("Recherche en cours…")
+
+        def work():
+            try:
+                GLib.idle_add(done, latest_release(), None)
+            except Exception as e:  # réseau, GitHub indisponible…
+                GLib.idle_add(done, None, str(e))
+
+        def done(rel, err):
+            self.upd_btn.set_sensitive(True)
+            if err:
+                self.upd_row.set_subtitle("Vérification impossible (pas de connexion ?)")
+                if not quiet:
+                    self.toast(f"Échec : {err}")
+                return
+            version, notes, _ = rel
+            if version_tuple(version) > version_tuple(VERSION):
+                self.release = rel
+                self.upd_row.set_subtitle(f"Version {version} disponible" + (f"\n{notes}" if notes else ""))
+                self.upd_install.set_visible(True)
+            else:
+                self.release = None
+                self.upd_row.set_subtitle("BazziteAutoUpdater est à jour.")
+                self.upd_install.set_visible(False)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def install_update(self, _btn):
+        if not self.release:
+            return
+        version, _, url = self.release
+        cache = os.path.join(os.path.expanduser("~/.cache"), "bazzite-autoupdater")
+        # Téléchargement, extraction et install.sh dans un terminal (sudo y demande le mot de passe)
+        script = (
+            'd="$1"; echo "Téléchargement de la version $2…"; '
+            'if rm -rf "$d" && mkdir -p "$d" && cd "$d" && curl -fsSL "$3" -o src.tar.gz '
+            '&& tar xzf src.tar.gz && cd */ && ./install.sh; then '
+            'echo; echo "Mise à jour installée : ferme puis rouvre BazziteAutoUpdater."; '
+            'else echo; echo "La mise à jour a échoué (rien n\'a été changé si le téléchargement a échoué)."; fi; '
+            "read -rp 'Appuie sur Entrée pour fermer…'")
+        subprocess.Popen(["konsole", "-e", "bash", "-c", script, "maj", cache, version, url])
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text))

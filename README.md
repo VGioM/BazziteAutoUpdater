@@ -38,6 +38,8 @@ Exemple : démarrage à 23h50 → mises à jour à 00h00 → redémarrage → le
   ⚠️ Une coupure de courant pendant la mise à jour d'un BIOS peut l'endommager, et une mise à jour de BIOS remet souvent ses réglages par défaut (XMP/EXPO, ordre de démarrage, Secure Boot…).
 - Aucun mot de passe nécessaire à l'usage : les tâches tournent comme services systemd, et l'interface règle les minuteurs via une règle polkit limitée à un script qui valide ses arguments.
 - Fonctionne même si personne n'est connecté (écran de connexion).
+- **Mises à jour de BazziteAutoUpdater** : l'appli cherche une nouvelle version sur GitHub (à l'ouverture ou avec « Rechercher ») et l'installe en un clic, réglages conservés.
+- « Appliquer » n'envoie que les réglages modifiés.
 
 ## Installation
 
